@@ -9,7 +9,8 @@ function splitClaims(line) {
     const text = sentence.trim().replace(/^[-*•]\s+/, '');
     if (!text) return [];
     const parts = text.split(/,?\s+(?:and|but|yet)\s+/i);
-    return !condition.test(text) && parts.every(part => predicate.test(part))
+    // A fragment like “takes three days” must stay with its original subject.
+    return !condition.test(text) && parts.every(part => part.search(predicate) > 0)
       ? parts : [text];
   });
 }
@@ -31,7 +32,7 @@ function normalize(text) {
     .replace(/^customers (can|may|must) /, 'you $1 ')
     .replace(/^you may (?=return |request |cancel |exchange |use |pay )/, 'you can ')
     .replace(/^you have (\d+ (?:business )?days) to return (?:your )?items$/, 'returns are accepted within $1')
-    .replace(/^you must book (?:a slot )?ahead$/, 'you must book ahead')
+    .replace(/^you must book a slot ahead$/, 'you must book ahead')
     .replace(/^if ([^,]+), (.+)$/, '$2 if $1')
     .replace(/^you can return (?:your |the )?items within /, 'returns are accepted within ')
     .replace(/^returns are (?:allowed|permitted) within /, 'returns are accepted within ')
@@ -90,9 +91,9 @@ function conflict(a, b) {
     return 'The stated amount or duration differs from the policy.';
   }
   // A longer eligibility window promises more than the policy permits.
-  const window = /^(returns are accepted within |you can (?:cancel|request a refund) within )(\d+)( (?:business )?(?:days|hours|weeks)(?: of purchase)?)$/;
-  const claim = a.match(window);
-  const rule = b.match(window);
+  const deadline = /^(returns are accepted within |you can (?:cancel|request a refund) within )(\d+)( (?:business )?(?:days|hours|weeks)(?: of purchase)?)$/;
+  const claim = a.match(deadline);
+  const rule = b.match(deadline);
   if (claim && rule && claim[1] === rule[1] && claim[3] === rule[3] && +claim[2] > +rule[2]) {
     return 'The answer extends the policy’s deadline.';
   }
@@ -125,7 +126,8 @@ function relatedRule(key, rules) {
 function judge(claim, rules) {
   const key = normalize(claim);
   const match = rules.find(rule => key && rule.key === key);
-  const opposite = rules.find(rule => conflict(key, rule.key));
+  const opposite = rules.find(rule => conflict(key, rule.key) ||
+    (match && conflict(rule.key, key)));
   const result = (verdict, sources, reason) => ({
     claim, verdict, reason,
     evidence: sources.map(rule => rule.text),
