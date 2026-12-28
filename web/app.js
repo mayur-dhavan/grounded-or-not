@@ -61,6 +61,59 @@ function showLine(line) {
   field.scrollIntoView({ block: 'center' });
 }
 
+// A noninteractive mirror keeps the answer editable, including on mobile.
+function highlight(claims) {
+  const value = $('answer').value;
+  const layer = $('highlights');
+  layer.replaceChildren();
+  let cursor = 0;
+  for (const { start, end, verdict } of claims) {
+    layer.append(value.slice(cursor, start), element('mark', verdict, value.slice(start, end)));
+    cursor = end;
+  }
+  layer.append(value.slice(cursor) + '\n');
+  layer.scrollTop = $('answer').scrollTop;
+}
+$('answer').onscroll = () => $('highlights').scrollTop = $('answer').scrollTop;
+
+function showAnswer({ start, end }) {
+  const field = $('answer');
+  field.setSelectionRange(start, end);
+  field.focus();
+  field.scrollIntoView({ block: 'center' });
+}
+
+let previousAnswer;
+function clearUndo() {
+  previousAnswer = null;
+  $('undo').hidden = true;
+}
+
+function canReplace({ verdict, evidence, scope, start, end }) {
+  const value = $('answer').value;
+  return verdict === 'contradicted' && !scope && !report.claims.some(c => c.timestamp)
+    && evidence.length === 1 && /[.!]$/.test(evidence[0])
+    && /(?:^|[.!?\n])\s*$/.test(value.slice(0, start))
+    && (/[.!]$/.test(value.slice(start, end)) || !value.slice(end).trim())
+    && value.length - (end - start) + evidence[0].length <= $('answer').maxLength;
+}
+
+function replaceSentence({ start, end, evidence }) {
+  previousAnswer = $('answer').value;
+  $('answer').setRangeText(evidence[0], start, end, 'end');
+  $('undo').hidden = false;
+  $('sample').value = '';
+  run();
+  notice('Replaced one sentence and rechecked the answer.');
+}
+
+$('undo').onclick = () => {
+  $('answer').value = previousAnswer;
+  clearUndo();
+  run();
+  notice('Previous answer restored.');
+};
+
 function row(result) {
   const { verdict, claim, evidence, lines, reason, related } = result;
   const details = element('details', verdict);
@@ -68,7 +121,9 @@ function row(result) {
   const top = element('span', 'topline');
   const badge = element('span', 'badge', labels[verdict]);
   badge.prepend(icon(verdict));
-  top.append(badge, icon('down'));
+  top.append(badge);
+  if (result.timestamp) top.append(element('small', 'time', result.timestamp));
+  top.append(icon('down'));
   summary.append(top, element('span', 'claim', claim));
   const why = element('div', 'reason', reason);
   function cite(text, line, hint) {
@@ -79,11 +134,21 @@ function row(result) {
     jump.onclick = () => showLine(line);
     why.append(jump);
   }
+  const scope = result.scope || related?.scope;
+  if (scope) cite(scope.heading, scope.line, !!related);
   evidence.forEach((text, i) => cite(text, lines[i], false));
   if (related) cite(related.text, related.line, true);
   if (!related && !evidence.length) {
     summary.append(element('span', 'evidence', reason));
     why.textContent = 'Try checking the original wording. The reference may use a paraphrase or omit this detail.';
+  }
+  const select = element('button', '', result.timestamp ? 'Go to ' + result.timestamp + ' in transcript ↑' : 'Show in answer ↑');
+  select.onclick = () => showAnswer(result);
+  why.append(select);
+  if (canReplace(result)) {
+    const replace = element('button', 'replace', 'Replace with policy wording');
+    replace.onclick = () => replaceSentence(result);
+    why.append(replace);
   }
   details.append(summary, why);
   return details;
@@ -110,6 +175,11 @@ function render(filter = '') {
     filters.append(button);
   }
   $('summary').replaceChildren(bar, filters);
+  if (report.customerTurns) {
+    const n = report.customerTurns;
+    $('summary').append(element('p', 'call-note', n + ' customer ' + (n === 1 ? 'turn' : 'turns') + ' excluded from review.'));
+  }
+  highlight(claims.filter(c => !filter || c.verdict === filter));
   $('claims').replaceChildren(...claims.filter(c => !filter || c.verdict === filter).map(row));
   $('omissions').replaceChildren();
   if (missing.length) {
@@ -121,6 +191,8 @@ function render(filter = '') {
 
 function invalidate(message) {
   report = null;
+  clearUndo();
+  $('highlights').replaceChildren();
   $('error').textContent = $('count').textContent = '';
   $('summary').replaceChildren();
   $('omissions').replaceChildren();
@@ -149,10 +221,12 @@ function run() {
 }
 
 function loadExample(index) {
+  clearUndo();
   const example = examples[index];
   $('sample').value = index;
   $('reference').value = example.policy;
   $('answer').value = example.answer;
+  $('answer').scrollTop = $('reference').scrollTop = 0;
   $('required').value = (example.required || []).join('\n');
   $('optional').open = !!example.required?.length;
   run();
@@ -206,8 +280,12 @@ $('copy').onclick = async () => {
   const lines = report.claims.map(c => {
     const quotes = c.evidence.map((text, i) => 'Line ' + c.lines[i] + ': ' + text);
     if (c.related) quotes.push('Related line ' + c.related.line + ': ' + c.related.text);
-    return [labels[c.verdict] + ' — ' + c.claim, c.reason, ...quotes].join('\n');
+    const scope = c.scope || c.related?.scope;
+    if (scope) quotes.unshift('Scope on line ' + scope.line + ': ' + scope.heading);
+    const time = c.timestamp ? '[' + c.timestamp + '] ' : '';
+    return [time + labels[c.verdict] + ' — ' + c.claim, c.reason, ...quotes].join('\n');
   });
+  if (report.customerTurns) lines.unshift('Customer turns excluded: ' + report.customerTurns);
   for (const fact of report.missing) lines.push('Missing — ' + fact);
   try {
     await navigator.clipboard.writeText(lines.join('\n\n'));

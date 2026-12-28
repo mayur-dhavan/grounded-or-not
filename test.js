@@ -19,7 +19,6 @@ for (const { name, policy, answer, expected, required, missing = [] } of example
 
 for (const [name, reference, answer, verdict] of cases) {
   expect(name, check(reference, answer).claims.map(c => c.verdict), [verdict]);
-  console.log('PASS ' + name);
 }
 
 const booking = 'You must book in advance.';
@@ -32,6 +31,9 @@ expect('Contradiction cannot satisfy requirement', cash.missing, ['We do not acc
 const ambiguous = check('We accept cash. We do not accept cash.', 'We accept cash.');
 expect('Conflicting policy', ambiguous.claims[0].verdict, 'unsupported');
 expect('Both quotes', ambiguous.claims[0].evidence, ['We accept cash.', 'We do not accept cash.']);
+const conflictingPrices = check('Repairs cost $15. Repairs cost $25.', 'Repairs cost $40.');
+expect('No automatic fix for conflicting prices', conflictingPrices.claims[0].verdict, 'unsupported');
+expect('Show both prices', conflictingPrices.claims[0].evidence, ['Repairs cost $15.', 'Repairs cost $25.']);
 console.log('PASS required facts, evidence and inconsistent policy');
 
 const partial = check('Refunds take 3 days.\nReturns are free if unopened.', 'Returns are free.');
@@ -48,5 +50,19 @@ const inconsistent = check('Returns are accepted within 30 days. Returns are acc
   'Returns are accepted within 30 days.');
 expect('Conflicting deadlines', inconsistent.claims[0].verdict, 'unsupported');
 console.log('PASS shared subjects and conflicting deadlines');
+
+const repeated = '[00:01] Agent: We accept cash. We accept cash.\r\n[00:02] Customer: We accept cash.\r\n[00:03] Agent: Cards are welcome.';
+const call = check('We accept cash.', repeated);
+expect('Agent turns only', call.claims.map(c => c.timestamp), ['00:01', '00:01', '00:03']);
+expect('Customer turns excluded', call.customerTurns, 1);
+expect('No repeated offset', call.claims[1].start > call.claims[0].start, true);
+for (const c of call.claims) expect('Exact wording', repeated.slice(c.start, c.end), c.claim);
+const scoped = check('# Gold plan\n## Delivery\nShipping is free.', 'Shipping is free.');
+expect('Nested heading', scoped.claims[0].related.scope, { heading: 'Gold plan', line: 1 });
+const limited = check('Delivery is free.\nException: Heavy items cost $20.', 'Delivery is free.');
+expect('Cite exception', limited.claims[0].lines, [1, 2]);
+const compound = check('We accept returns.', 'We accept returns, and we pay for shipping.');
+expect('Compound answer', compound.claims.map(c => c.verdict), ['supported', 'unsupported']);
+console.log('PASS call attribution, original offsets and policy qualifications');
 
 console.log(examples.length + ' examples and ' + cases.length + ' focused verdict cases passed.');

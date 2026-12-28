@@ -1,7 +1,7 @@
 'use strict';
 
 // Shared by Node and the static site. Keep policy quotes separate from match keys.
-const predicate = /\b(?:is|are|was|were|can|cannot|may|must|will|do|does|costs?|takes?|accepts?|offers?|provides?|includes?|requires?|ships?|allows?|covers?|applies)\b/i;
+const predicate = /\b(?:is|are|was|were|can|cannot|may|must|will|do|does|costs?|takes?|accepts?|offers?|provides?|includes?|requires?|ships?|allows?|covers?|applies|pays?|send|sends|receive|receives|store|stores)\b/i;
 const condition = /\b(?:if|unless|only|when|except|provided|until|after|before|subject to|as long as)\b/i;
 
 function splitClaims(line) {
@@ -13,6 +13,13 @@ function splitClaims(line) {
     return !condition.test(text) && parts.every(part => part.search(predicate) > 0)
       ? parts : [text];
   });
+}
+
+// Limit number words to quantities so that product names are left alone.
+const numbers = 'zero one two three four five six seven eight nine ten eleven twelve'.split(' ');
+function quantity(word) {
+  const index = numbers.indexOf(word);
+  return index < 0 ? word : String(index);
 }
 
 function normalize(text) {
@@ -29,6 +36,7 @@ function normalize(text) {
     .replace(/\b(\d+)\s*[-–]\s*(\d+)\b/g, '$1 to $2')
     .replace(/([$£€])\s*(\d+)\.00\b/g, '$1$2')
     .replace(/\b(\d+) percent\b/g, '$1%')
+    .replace(/\b[a-z]+(?= (?:business )?(?:days?|weeks?|hours?|months?)\b)/g, quantity)
     .replace(/^customers (can|may|must) /, 'you $1 ')
     .replace(/^you may (?=return |request |cancel |exchange |use |pay )/, 'you can ')
     .replace(/^you have (\d+ (?:business )?days) to return (?:your )?items$/, 'returns are accepted within $1')
@@ -37,64 +45,133 @@ function normalize(text) {
     .replace(/^you can return (?:your |the )?items within /, 'returns are accepted within ')
     .replace(/^returns are (?:allowed|permitted) within /, 'returns are accepted within ')
     .replace(/^(.*) (?:is|are) (not )?accepted$/, (_, item, no) => 'we ' + (no ? 'do not ' : '') + 'accept ' + item)
+    .replace(/^(.+) (?:on|with|under|for) (?:the )?([\w-]+ plan)$/, '$2: $1')
+    .replace(/^(.+) costs [$£€]0$/, '$1 is free')
+    .replace(/^(.+) cost [$£€]0$/, '$1 are free')
     .replace(/^(.+) free for ([\w -]{1,60}?) only$/, '$2 only: $1 free')
     .replace(/^(.+) free for (members|students|subscribers)$/, '$2 only: $1 free')
     .trim();
 }
 
-// A stand-alone eligibility heading limits every following rule in that section.
+// Track eligibility across bullets and Markdown subheadings. Keep the original
+// scope line as evidence, even when intervening lines belong to the same plan.
 function parsePolicy(text) {
   const rules = [];
-  let scope = '';
+  let scope = null;
+  let previous;
   text.split(/\r?\n/).forEach((raw, i) => {
+    const depth = raw.trim().match(/^#+(?=\s)/)?.[0].length || 0;
     const line = raw.trim().replace(/^#+\s*/, '');
-    if (/^.{1,60} only[:.]?$/i.test(line) && !predicate.test(line)) {
-      scope = line;
+    if (!line) return;
+    const heading = line.replace(/[:.]$/, '').replace(/^for /i, '');
+    if (/^(?:.{1,60} only|[\w-]+ plan)$/i.test(heading) && !predicate.test(heading)) {
+      scope = { heading, line: i + 1, depth };
+      previous = null;
       return;
     }
-    if (/^#+\s/.test(raw.trim()) || /^(everyone|all customers|general)[:.]?$/i.test(line)) {
-      scope = '';
+    if (depth || /^(everyone|all customers|general)$/i.test(heading)) {
+      if (!depth || !scope || depth <= scope.depth || !scope.depth) scope = null;
+      previous = null;
       return;
     }
-    for (const quote of splitClaims(line)) {
-      const prefix = scope ? scope.replace(/[:.]$/, '').replace(/^for /i, '') + ': ' : '';
-      const text = scope ? scope + '\n' + quote : quote;
-      rules.push({ key: normalize(prefix + quote), text, line: i + 1 });
+    for (let quote of splitClaims(line)) {
+      if (/^(?:exceptions?:|except\b)/i.test(quote) && previous) {
+        previous.exception = { text: quote, line: i + 1 };
+        // A full exception statement can also be checked independently.
+        if (!/^exception:\s+/i.test(quote)) continue;
+        quote = quote.replace(/^exception:\s+/i, '');
+      }
+      const key = normalize((scope ? scope.heading + ': ' : '') + quote);
+      previous = { ...analyze(key), text: quote, line: i + 1, scope, terms: terms(key) };
+      rules.push(previous);
     }
   });
   return rules;
 }
 
-// Infer contradictions only for narrow shapes with matching subjects and units.
-function conflict(a, b) {
-  if (a === b) return null;
+// Timestamps and speaker tags are metadata. Skip customer turns only in
+// explicitly labelled calls and retain their count in the report.
+function parseAnswer(text) {
+  const claims = [];
+  let customerTurns = 0;
+  const tag = /^\s*\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*(agent|assistant|customer):\s*/i;
+  const lines = text.split('\n');
+  let lineStart = 0;
+  const call = lines.some(line => /^(agent|assistant)$/i.test(line.match(tag)?.[2]));
+  lines.forEach((line, i) => {
+    const start = lineStart;
+    lineStart += line.length + 1;
+    const prefix = call && line.match(tag);
+    if (prefix && prefix[2].toLowerCase() === 'customer') {
+      customerTurns++;
+      return;
+    }
+    const body = prefix ? line.slice(prefix[0].length) : line;
+    // Advance the cursor so repeated identical claims retain distinct offsets.
+    let cursor = line.length - body.length;
+    for (const claim of splitClaims(body)) {
+      const from = line.indexOf(claim, cursor);
+      cursor = from + claim.length;
+      const entry = { claim, answerLine: i + 1, start: start + from, end: start + cursor };
+      if (prefix) entry.timestamp = prefix[1];
+      claims.push(entry);
+    }
+  });
+  return { claims, customerTurns };
+}
+
+// Extract comparable facts once per clause. Keep units, scope and subject in
+// the comparison so a change of currency or plan never implies a conflict.
+function analyze(key) {
   const negative = /\b(?:do )?not /;
-  if (negative.test(a) !== negative.test(b) &&
-      a.replace(negative, '') === b.replace(negative, '') &&
-      !condition.test(a) && !condition.test(b)) {
+  return {
+    key,
+    negated: negative.test(key),
+    positive: key.replace(negative, ''),
+    conditional: condition.test(key),
+    requirement: key.match(/^(.+ (?:is|are)) (required|optional)$/),
+    free: key.match(/^(.+) (?:is|are) free$/)?.[1],
+    charge: key.match(/^(.+) costs? [$£€](\d+(?:\.\d+)?)$/),
+    notice: key.match(/^(.{1,100} must .{1,100}) (\d+) ((?:hours|days|weeks) before .+)$/),
+    duration: key.match(/^(.+ takes? )(\d+)(?: to (\d+))?( (?:business )?(?:days?|hours?|weeks?))$/),
+    fixed: key.match(/^(.+ (?:costs? [$£€]|is [$£€]?|are [$£€]?))(\d+(?:\.\d+)?)(%| (?:business )?(?:days?|hours?|weeks?)|)$/),
+    deadline: key.match(/^(returns are accepted within |you can (?:cancel|request a refund) within )(\d+)( (?:business )?(?:days|hours|weeks)(?: of purchase)?)$/)
+  };
+}
+
+// Notice periods, fixed amounts and deadlines capture [prefix, value, suffix].
+function comparable(a, b) {
+  return a && b && a[1] === b[1] && a[3] === b[3];
+}
+
+function conflict(a, b) {
+  if (a.key === b.key) return null;
+  if (a.negated !== b.negated && a.positive === b.positive && !a.conditional && !b.conditional) {
     return 'The answer reverses the policy’s wording.';
   }
-  if (negative.test(a) || negative.test(b)) return null;
-  const duration = /^(.+ takes? )(\d+)(?: to (\d+))?( (?:business )?(?:days|hours|weeks))$/;
-  const left = a.match(duration);
-  const right = b.match(duration);
+  if (a.negated || b.negated) return null;
+  if (a.requirement && b.requirement && a.requirement[1] === b.requirement[1]) {
+    return 'The answer changes whether this is required.';
+  }
+  const item = a.free || b.free;
+  const price = a.charge || b.charge;
+  if (item && price && item === price[1] && Number(price[2]) > 0) {
+    return 'One statement promises this for free and the other charges a fee.';
+  }
+  if (comparable(a.notice, b.notice) && +a.notice[2] !== +b.notice[2]) {
+    return 'The required notice period differs from the policy.';
+  }
+  const left = a.duration;
+  const right = b.duration;
   if (left && right && left[1] === right[1] && left[4] === right[4]) {
     if (+left[2] > +(right[3] || right[2]) || +right[2] > +(left[3] || left[2])) {
       return 'The stated time falls outside the policy’s timeframe.';
     }
-    return null;
   }
-  const fixed = /^(.+ (?:costs? [$£€]|is [$£€]?|are [$£€]?))(\d+(?:\.\d+)?)(%| (?:business )?(?:days?|hours?|weeks?)|)$/;
-  const x = a.match(fixed);
-  const y = b.match(fixed);
-  if (x && y && x[1] === y[1] && x[3] === y[3] && Number(x[2]) !== Number(y[2])) {
+  if (comparable(a.fixed, b.fixed) && +a.fixed[2] !== +b.fixed[2]) {
     return 'The stated amount or duration differs from the policy.';
   }
-  // A longer eligibility window promises more than the policy permits.
-  const deadline = /^(returns are accepted within |you can (?:cancel|request a refund) within )(\d+)( (?:business )?(?:days|hours|weeks)(?: of purchase)?)$/;
-  const claim = a.match(deadline);
-  const rule = b.match(deadline);
-  if (claim && rule && claim[1] === rule[1] && claim[3] === rule[3] && +claim[2] > +rule[2]) {
+  if (comparable(a.deadline, b.deadline) && +a.deadline[2] > +b.deadline[2]) {
     return 'The answer extends the policy’s deadline.';
   }
   return null;
@@ -123,39 +200,56 @@ function relatedRule(key, rules) {
   return best;
 }
 
-function judge(claim, rules) {
-  const key = normalize(claim);
+function publicScope({ heading, line }) {
+  return { heading, line };
+}
+
+function judge(entry, rules) {
+  const claim = analyze(normalize(entry.claim));
+  const key = claim.key;
   const match = rules.find(rule => key && rule.key === key);
-  const opposite = rules.find(rule => conflict(key, rule.key) ||
-    (match && conflict(rule.key, key)));
+  const opposite = rules.find(rule => conflict(claim, rule));
+  // A third, different value could disagree with two incompatible prices.
+  // Never offer one of those prices as the definitive correction.
+  const source = match || opposite;
+  const incompatible = source && rules.find(rule =>
+    conflict(source, rule) || conflict(rule, source));
   const result = (verdict, sources, reason) => ({
-    claim, verdict, reason,
+    ...entry, verdict, reason,
     evidence: sources.map(rule => rule.text),
-    lines: sources.map(rule => rule.line)
+    lines: sources.map(rule => rule.line),
+    ...(sources[0]?.scope ? { scope: publicScope(sources[0].scope) } : {})
   });
-  if (match && opposite) {
-    return result('unsupported', [match, opposite], 'The policy gives conflicting rules. Review both.');
+  if (match?.exception || opposite?.exception) {
+    const rule = match?.exception ? match : opposite;
+    return result('unsupported', [rule, rule.exception], 'An exception limits this rule. Review both lines before applying it.');
+  }
+  if (incompatible) {
+    return result('unsupported', [source, incompatible], 'The policy gives conflicting rules. Review both.');
   }
   if (match) {
     return result('supported', [match], 'Matches the reference after wording and formatting checks.');
   }
   if (opposite) {
-    return result('contradicted', [opposite], conflict(key, opposite.key));
+    return result('contradicted', [opposite], conflict(claim, opposite));
   }
   const near = rules.find(rule => rule.key.endsWith(': ' + key)) || relatedRule(key, rules);
   if (!near) return result('unsupported', [], 'No matching statement found in the reference.');
   const reason = near.key.endsWith(': ' + key) || (condition.test(near.key) && !condition.test(key))
     ? 'The answer may be missing a condition or eligibility restriction.'
     : 'A related rule exists, but the full claim could not be verified.';
-  return { ...result('unsupported', [], reason), related: { text: near.text, line: near.line } };
+  const related = { text: near.text, line: near.line };
+  if (near.scope) related.scope = publicScope(near.scope);
+  return { ...result('unsupported', [], reason), related };
 }
 
 function check(reference, answer, required = []) {
-  const rules = parsePolicy(reference).map(rule => ({ ...rule, terms: terms(rule.key) }));
-  const claims = answer.split(/\r?\n/).flatMap(splitClaims).map(claim => judge(claim, rules));
+  const rules = parsePolicy(reference);
+  const answerText = parseAnswer(answer);
+  const claims = answerText.claims.map(entry => judge(entry, rules));
   const covered = new Set(claims.filter(c => c.verdict === 'supported').map(c => normalize(c.claim)));
   const missing = required.filter(fact => fact.trim() && !covered.has(normalize(fact)));
-  return { claims, missing };
+  return { claims, missing, customerTurns: answerText.customerTurns };
 }
 
 if (typeof module !== 'undefined') module.exports = { check };

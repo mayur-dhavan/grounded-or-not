@@ -41,8 +41,12 @@
           <textarea id="reference" maxlength="50000" placeholder="Paste your policy or source text here…" required></textarea>
           <div class="label">
             <label for="answer" data-icon="message">AI answer</label>
+            <button type="button" id="undo" hidden>↶ Undo replacement</button>
           </div>
-          <textarea id="answer" maxlength="10000" placeholder="Paste the answer you want to check…" required></textarea>
+          <div class="answer-area">
+            <div id="highlights" aria-hidden="true"></div>
+            <textarea id="answer" spellcheck="false" maxlength="10000" placeholder="Paste an answer or a timestamped call transcript…" required></textarea>
+          </div>
           <details id="optional">
             <summary><span data-icon="plus">Required facts</span> <small>Optional</small></summary>
             <textarea aria-label="Required facts" id="required" maxlength="5000" placeholder="Enter one required policy statement per line."></textarea>
@@ -75,6 +79,8 @@
     <p><strong>Supported</strong> means the whole claim matches a reference clause after a small set of wording and formatting changes.</p>
     <p><strong>Contradicted</strong> flags direct conflicts such as a reversed permission, a changed fixed price or a longer return window.</p>
     <p><strong>Unsupported</strong> means the checker couldn't verify the claim. A related line is a hint for review. The claim could still be true.</p>
+    <p>Expand a contradiction to replace a full sentence with its cited policy wording when available. Undo restores your last version.</p>
+    <p><strong>Call review</strong> accepts lines like <code>[00:12] Agent: We accept cash.</code> In a tagged call, matching customer turns are skipped. Timestamps link to the agent’s words.</p>
     <p><strong>Required facts</strong> are policy clauses you want covered, one per line. Only supported claims count.</p>
     <p>Checks run locally using English rules. Complex conditions, headings and paraphrases can be misread. No text is uploaded or saved by this tool.</p>
   </dialog>

@@ -58,10 +58,26 @@ const examples = [
   {
     name: 'Call review',
     policy: 'Calls are recorded for training.\nYou may request a copy.\nWe do not store card numbers.',
-    answer: 'Calls are recorded for training. We store card numbers.',
+    answer: [
+      '[00:03] Agent: Calls are recorded for training.',
+      '[00:09] Customer: Do you keep my card details?',
+      '[00:13] Agent: We store card numbers.'
+    ].join('\n'),
     required: ['You may request a copy.'],
     expected: ['supported', 'contradicted'],
     missing: ['You may request a copy.']
+  },
+  {
+    name: 'Plan comparison',
+    policy: '# Gold plan\nDelivery is free.\n# Basic plan\nDelivery costs $5.',
+    answer: 'Delivery is free on the Gold plan. Delivery is free on the Basic plan. Delivery is free.',
+    expected: ['supported', 'contradicted', 'unsupported']
+  },
+  {
+    name: 'Policy exception',
+    policy: 'Delivery is free.\nException: Oversized items cost $20.',
+    answer: 'Delivery is free. Oversized items cost $20.',
+    expected: ['unsupported', 'supported']
   },
   ...repairs.map(example => ({ policy, ...example }))
 ];

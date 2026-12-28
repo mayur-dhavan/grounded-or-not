@@ -31,3 +31,7 @@ module.exports = [
   ['Limited permission', 'You may request a copy.', 'You must request a copy.', 'unsupported'],
   ['Empty policy', '', 'Shipping is free.', 'unsupported']
 ];
+
+for (const [reference, answer, verdict] of require('./review')) {
+  module.exports.push([reference + ' → ' + answer, reference, answer, verdict]);
+}

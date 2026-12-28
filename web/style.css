@@ -155,3 +155,22 @@ nav a svg,.label label svg{display:none}
 .heading h2{font-size:17px}
 .picker{font-size:12px}
 }
+
+/* Match the textarea’s metrics and scroll position without intercepting edits. */
+.answer-area{position:relative;background:#fdfefc;border-radius:10px}
+#answer{position:relative;background:transparent}
+#highlights{
+  position:absolute;inset:0;pointer-events:none;overflow:hidden;
+  white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;
+  padding:13px 15px;border:1px solid transparent;border-radius:10px;
+  font-size:15px;line-height:1.6;color:transparent
+}
+mark{background:var(--tint);color:transparent;border-radius:3px}
+#undo{font-size:13px;color:var(--green);font-weight:650}
+[hidden]{display:none!important}
+.time{margin-right:auto;font-variant-numeric:tabular-nums}
+.call-note{font-size:13px;color:var(--muted);margin-top:8px}
+.reason button:hover{text-decoration:underline}
+.reason .replace{padding:7px 12px;border-radius:7px;background:var(--green);color:white;margin-top:12px}
+.reason .replace:hover{background:#074f41;text-decoration:none}
+@media(max-width:575px){#highlights{font-size:16px;line-height:1.5}}

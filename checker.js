@@ -7,9 +7,12 @@ function demo() {
   const { examples } = require('./web/examples');
   for (const { name, policy, answer, required } of examples) {
     console.log('\n' + name + '\n' + policy + '\n');
-    const { claims, missing } = check(policy, answer, required);
-    for (const { verdict, claim, evidence, lines, reason, related } of claims) {
-      console.log('  [' + verdict + '] ' + claim);
+    const { claims, missing, customerTurns } = check(policy, answer, required);
+    if (customerTurns) console.log('  Customer turns skipped: ' + customerTurns);
+    for (const { verdict, claim, evidence, lines, reason, related, scope, timestamp } of claims) {
+      console.log('  [' + verdict + '] ' + (timestamp ? timestamp + ' ' : '') + claim);
+      const heading = scope || related?.scope;
+      if (heading) console.log('    Scope on line ' + heading.line + ': ' + heading.heading);
       if (verdict !== 'supported') console.log('    ' + reason);
       evidence.forEach((quote, i) => console.log('    Line ' + lines[i] + ': ' + quote));
       if (related) console.log('    Related line ' + related.line + ': ' + related.text);
