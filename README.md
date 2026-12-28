@@ -1,8 +1,8 @@
 # Grounded or not?
 
-[**Try the live checker**](https://grounded-or-not-delta.vercel.app/) · [Examples](web/examples.js) · [Matching rules](web/engine.js) · [Tests](test.js)
+[Try the live checker](https://grounded-or-not-delta.vercel.app/) · [Examples](web/examples.js) · [Matching rules](web/engine.js) · [Tests](test.js)
 
-A support assistant gets the return window right, promises a refund three days early and invents a store credit option. Giving the whole answer a single pass or fail hides what needs fixing. Grounded checks each claim and shows the policy line behind its decision.
+A support assistant gets the return window right, promises a refund three business days early and invents a store credit option. Grounded checks each claim separately so a reviewer can see exactly what needs fixing.
 
 | Claim from the answer | Verdict | Evidence |
 | --- | --- | --- |
@@ -19,19 +19,19 @@ From the repository root with Node.js 18 or newer, run all ten examples with one
 node checker.js
 ```
 
-No dependencies, API key or installation step. The CLI and browser use the same JavaScript. You can also open [web/index.html](web/index.html) locally in a browser. Text is processed on the device.
+No dependencies or API key. The CLI and browser run the [same JavaScript](web/engine.js) locally. The repair shop examples **Supported**, **Invented benefit** and **Mixed** use the same policy to demonstrate the three core cases.
 
 ### Check your own answer
 
-The first two arguments are the policy and answer. Each extra argument is a fact the answer must include. The CLI prints JSON.
+Pass the policy, the answer and optionally one or more required facts. The CLI prints JSON.
 
 ```sh
 node checker.js 'We do not accept cash. Cards are welcome.' 'We accept cash.' 'Cards are welcome.'
 ```
 
-This flags a contradiction about cash and a missing statement about cards. Use `node checker.js --files policy.txt answer.txt` for UTF-8 files. Required facts still follow as quoted text.
+The answer contradicts the cash policy and omits the required statement about cards. For UTF-8 files, use `node checker.js --files policy.txt answer.txt`. Any required facts still follow as quoted text.
 
-Or call the function from Node.js.
+To use the function directly from Node.js, import `check(reference, answer, required = [])`.
 
 ```js
 const { check } = require('./checker');
@@ -40,53 +40,42 @@ console.log(report.claims[0].verdict);  // contradicted
 console.log(report.claims[0].evidence); // ['Repairs cost $15.']
 ```
 
-In the [browser demo](https://grounded-or-not-delta.vercel.app/), edit either input and press **Check claims**. Select a verdict to filter the report and highlights together. Expand a claim to jump to the source or the exact words in the answer. For an unambiguous contradiction in a complete sentence, **Replace with policy wording** copies the cited sentence and reruns the check. **Undo replacement** restores the previous answer. Transcripts and plan-specific rules are excluded from replacement.
+Each claim includes its original wording, verdict, reason and any policy quotes with one-based line numbers. JavaScript offsets let you recover the original text using `answer.slice(claim.start, claim.end)`. The `missing` array lists required facts that no supported claim covers.
 
-## How a verdict works
+In the browser, select a verdict to filter the highlights. Expand a claim to jump to the source or the original answer. For eligible contradictions, **Replace with policy wording** copies the cited sentence and reruns the check. You can undo this change. The tool excludes transcripts and scoped claims from replacement.
 
-1. Split short English statements at sentence boundaries, newlines, semicolons and some conjunctions. Keep lists, shared verbs and common conditions together. Carry headings like “Members only” and “Gold plan” into the rules below them. When a rule is followed by an explicit exception, show both lines for review.
+## How the checker decides
+
+1. Split short English statements at sentence boundaries, newlines, semicolons and some conjunctions. Preserve common conditions and eligibility headings on both sides.
 2. Compare complete clauses after a small set of explicit rewrites. For example, “Cash is accepted” matches “We accept cash”. A match counts as **supported**.
-3. Check for direct conflicts such as reversed permission, a different fixed fee, a longer return window or a duration outside the stated range. Those count as **contradicted**. If the reference both supports and contradicts a claim, show both quotes for review.
-4. Otherwise return **unsupported**. This means the checker could not establish support. Word overlap can suggest a related line to review, but it never earns a pass.
+3. Flag direct conflicts such as reversed permission, a changed fee or a duration outside the stated range as **contradicted**. When the source itself conflicts or an exception applies, return both quotes for review.
+4. Otherwise return **unsupported**. This means the checker couldn't establish support. A similar clause is a hint for review. Word overlap alone can never earn a pass.
 
-Each claim includes its original wording, a reason, evidence and one-based policy line numbers. The answer location uses a one-based `answerLine` and zero-based JavaScript offsets. `answer.slice(claim.start, claim.end)` reproduces the exact claim even when wording repeats.
+Required facts are chosen by the caller because a reply about payment needn't repeat a booking policy.
 
-Only supported claims satisfy the caller's optional list of required facts. The list depends on the question. A reply about payment needn't repeat a booking policy.
+## Tests and error analysis
 
-## What I tested
+Run `node test.js` for the regression suite. It checks ten original examples, [52 individual verdict cases](test/cases.js), omitted facts, citations, claim boundaries, transcripts and [CLI behavior](test/cli.js). GitHub Actions runs the suite on pushes and pull requests. Vercel runs it before publishing the site.
 
-```sh
-node test.js
-```
+Run `node test/audit.js` for a separate [32-answer diagnostic](test/audit.js). It prints disagreements with the expected labels, including cases where the checker merges two claims. A reply counts as correct only if its entire sequence of verdicts matches.
 
-The suite checks [ten examples](web/examples.js), [52 focused verdict cases](test/cases.js), omissions, conflicting rules, citations and transcript attribution. GitHub Actions runs the suite on pushes and pull requests. Vercel runs it before publishing the static site.
+| Check | [Before the audit](https://github.com/mayur-dhavan/grounded-or-not/tree/dd435a0) | After fixes |
+| --- | ---: | ---: |
+| Replies with the expected verdicts in order | 17/32 | 30/32 |
+| False approvals among 16 single claims that should be flagged | 4 | 0 |
 
-| Version | Original 28 cases | [24 additional cases](test/review.js) | Total |
-| --- | ---: | ---: | ---: |
-| [First CLI](https://github.com/mayur-dhavan/grounded-or-not/tree/c5eeea2) | 18 | 8 | 26/52 |
-| [First web release after fixes](https://github.com/mayur-dhavan/grounded-or-not/tree/8d3573a) | 28 | 8 | 36/52 |
-| Current | 28 | 24 | 52/52 |
+One false approval came from “Expedited shipping is free” followed by “only on orders over $90” on the next line. The first implementation checked those lines independently. The current one keeps the restriction attached.
 
-One of the most consequential errors was approving free delivery for everyone because the checker ignored a “Gold plan” heading. The new tests include that same claim with the right plan, the wrong plan and no plan. These are development regression cases. They don't measure accuracy on unseen policies.
-
-To reproduce the comparison from a full clone, run the following from the repository root.
-
-```sh
-git show c5eeea2:checker.js > baseline.cjs
-node test/score.js baseline.cjs
-git show 8d3573a:web/engine.js > previous.cjs
-node test/score.js previous.cjs
-node test/score.js
-```
-
-## A call-review example
-
-Choose **Call review** in the demo. At **00:03** the agent correctly states the recording policy. At **00:13** they reverse the rule about storing card numbers. The agent also skips a required disclosure. Click either timestamp in the expanded report to locate the statement in the transcript.
-
-This is a small prototype for an Assure-style review. The input is a text transcript with one turn per line, such as `[00:13] Agent: We store card numbers.` With a timestamped Agent or Assistant turn present, the checker skips timestamped Customer turns and reports how many it excluded. Untagged lines are still checked. No audio or video is processed.
+I used these cases to guide fixes, so the results describe this suite only. To reproduce the comparison in a full clone, run `git show dd435a0:web/engine.js > previous.cjs`, then `node test/audit.js previous.cjs` and `node test/audit.js`.
 
 ## Where it still fails
 
-“Your money will be back in five working days” may mean “Refunds take 5 business days.” The checker misses that paraphrase. It can also approve an overbroad claim when a restriction appears several paragraphs away or under an unfamiliar heading such as “For annual subscribers”. Check the source before relying on a verdict.
+The audit still catches two missed paraphrases. The checker flags “25 dollars” against “$25” and “switch classes until midday” against “class changes are permitted until noon”. It can also approve overbroad promises when an exception is several paragraphs away.
 
-**What I'd change next** is how I evaluate false approvals. I'd collect a separate set of anonymized answers, have reviewers label each claim and keep it out of rule development. I'd measure how often the checker approves claims that reviewers flag, especially in answers involving eligibility and exceptions.
+**What I'd change next** is the evaluation process. I'd ask reviewers to label a separate set of anonymized answers and keep those examples out of rule development. I'd track false approvals first because a customer may act on an incorrect promise.
+
+## An Assure-style call review
+
+Choose **Call review** in the demo. At **00:03** the agent states the recording policy correctly. At **00:13** they reverse the policy on storing card numbers. They also omit a required disclosure. Expand a finding to locate the agent's words.
+
+This prototype accepts text transcripts with one turn per line, such as `[00:13] Agent: We store card numbers.` With a timestamped Agent or Assistant turn present, it skips timestamped Customer turns and reports how many it excluded. Untagged lines are still checked. It doesn't process audio or video.

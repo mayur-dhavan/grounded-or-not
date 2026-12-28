@@ -9,8 +9,9 @@ function demo() {
     console.log('\n' + name + '\n' + policy + '\n');
     const { claims, missing, customerTurns } = check(policy, answer, required);
     if (customerTurns) console.log('  Customer turns skipped: ' + customerTurns);
-    for (const { verdict, claim, evidence, lines, reason, related, scope, timestamp } of claims) {
+    for (const { verdict, claim, evidence, lines, reason, related, scope, answerScope, timestamp } of claims) {
       console.log('  [' + verdict + '] ' + (timestamp ? timestamp + ' ' : '') + claim);
+      if (answerScope) console.log('    Answer heading: ' + answerScope.heading);
       const heading = scope || related?.scope;
       if (heading) console.log('    Scope on line ' + heading.line + ': ' + heading.heading);
       if (verdict !== 'supported') console.log('    ' + reason);

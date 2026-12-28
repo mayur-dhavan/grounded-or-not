@@ -65,4 +65,32 @@ const compound = check('We accept returns.', 'We accept returns, and we pay for 
 expect('Compound answer', compound.claims.map(c => c.verdict), ['supported', 'unsupported']);
 console.log('PASS call attribution, original offsets and policy qualifications');
 
+const wrapped = 'Shipping is free\r\nonly on Fridays. Pickup is free.';
+const scopedAnswer = check(wrapped, 'Shipping is free. Pickup is free.');
+expect('Restriction on the next line', scopedAnswer.claims.map(c => c.verdict), ['unsupported', 'supported']);
+const trailing = check('Shipping is free. Only on Fridays.', 'Shipping is free.');
+expect('Separate restriction', trailing.claims[0].verdict, 'unsupported');
+expect('Cite both statements', trailing.claims[0].evidence, ['Shipping is free.', 'Only on Fridays.']);
+expect('Citation after a wrapped rule', scopedAnswer.claims[1].lines, [2]);
+expect('Correctly qualified statement', check(wrapped, 'Shipping is free only on Fridays.').claims[0].verdict, 'supported');
+
+const parking = 'Parking is free.';
+const member = 'Parking is free for members.';
+const exclusive = 'Parking is free for members only.';
+expect('Benefit does not imply exclusivity', check(member, exclusive).claims[0].verdict, 'unsupported');
+expect('Exclusivity implies benefit', check(exclusive, member).claims[0].verdict, 'supported');
+const restricted = '## For new employees\nParking is free.';
+expect('Policy heading', check(restricted, parking).claims[0].verdict, 'unsupported');
+expect('Answer heading', check(parking, restricted).claims[0].verdict, 'unsupported');
+expect('A scoped claim cannot cover a universal requirement', check(restricted, restricted, [parking]).missing, [parking]);
+
+const conditional = 'Admission is free if booked online.';
+const mixed = check(conditional, conditional.slice(0, -1) + ', but we also offer catering.');
+expect('Separate extra promise', mixed.claims.map(c => c.verdict), ['supported', 'unsupported']);
+const shared = 'If you sign up, lunch is free and drinks are included.';
+expect('Leading condition applies to both benefits', check(shared, 'Drinks are included.').claims[0].verdict, 'unsupported');
+console.log('PASS wrapped rules, scope and conditional claims');
+
 console.log(examples.length + ' examples and ' + cases.length + ' focused verdict cases passed.');
+
+require('./test/cli');

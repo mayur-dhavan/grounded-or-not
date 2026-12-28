@@ -89,9 +89,9 @@ function clearUndo() {
   $('undo').hidden = true;
 }
 
-function canReplace({ verdict, evidence, scope, start, end }) {
+function canReplace({ verdict, evidence, scope, answerScope, start, end }) {
   const value = $('answer').value;
-  return verdict === 'contradicted' && !scope && !report.claims.some(c => c.timestamp)
+  return verdict === 'contradicted' && !scope && !answerScope && !report.claims.some(c => c.timestamp)
     && evidence.length === 1 && /[.!]$/.test(evidence[0])
     && /(?:^|[.!?\n])\s*$/.test(value.slice(0, start))
     && (/[.!]$/.test(value.slice(start, end)) || !value.slice(end).trim())
@@ -124,7 +124,9 @@ function row(result) {
   top.append(badge);
   if (result.timestamp) top.append(element('small', 'time', result.timestamp));
   top.append(icon('down'));
-  summary.append(top, element('span', 'claim', claim));
+  summary.append(top);
+  if (result.answerScope) summary.append(element('small', '', 'Answer heading · ' + result.answerScope.heading));
+  summary.append(element('span', 'claim', claim));
   const why = element('div', 'reason', reason);
   function cite(text, line, hint) {
     const source = element('span', 'evidence');
@@ -282,6 +284,7 @@ $('copy').onclick = async () => {
     if (c.related) quotes.push('Related line ' + c.related.line + ': ' + c.related.text);
     const scope = c.scope || c.related?.scope;
     if (scope) quotes.unshift('Scope on line ' + scope.line + ': ' + scope.heading);
+    if (c.answerScope) quotes.unshift('Answer heading: ' + c.answerScope.heading);
     const time = c.timestamp ? '[' + c.timestamp + '] ' : '';
     return [time + labels[c.verdict] + ' — ' + c.claim, c.reason, ...quotes].join('\n');
   });
