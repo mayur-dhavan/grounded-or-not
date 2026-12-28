@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Grounded — AI answer checker</title>
+  <meta name="description" content="Check each claim in an AI answer against a reference document. Review citations, contradictions and missing facts in your browser.">
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+  <script src="engine.js" defer></script>
+  <script src="examples.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header><nav class="wrap" aria-label="Main">
+    <a href="./" class="brand"><img src="mark.svg" width="35" height="35" alt="">Grounded</a>
+    <button id="help" data-icon="help">How it works</button>
+    <a href="https://github.com/mayur-dhavan/grounded-or-not" target="_blank" rel="noopener" data-icon="github">GitHub <span aria-hidden="true">↗</span></a>
+  </nav></header>
+  <main class="wrap">
+    <div class="hero">
+      <div><h1>Grounded <em>or not?</em></h1>
+      <p>Check an AI answer against a reference document, one claim at a time.</p></div>
+      <img alt="" src="inspect.svg" width="375" height="142">
+    </div>
+    <div class="workspace">
+      <form id="inputs" class="panel">
+        <div class="heading">
+          <h2>Inputs</h2>
+          <label class="picker" data-icon="layers">
+            <select id="sample" aria-label="Load example"></select>
+            <span data-icon="down"></span>
+          </label>
+        </div>
+        <div class="editor">
+          <div class="label">
+            <label for="reference" data-icon="file">Reference document</label>
+            <button id="upload" data-icon="upload" type="button">Upload .txt</button>
+            <input type="file" accept=".txt,.md,text/plain,text/markdown" id="file" hidden>
+          </div>
+          <textarea id="reference" maxlength="50000" placeholder="Paste your policy or source text here…" required></textarea>
+          <div class="label">
+            <label for="answer" data-icon="message">AI answer</label>
+          </div>
+          <textarea id="answer" maxlength="10000" placeholder="Paste the answer you want to check…" required></textarea>
+          <details id="optional">
+            <summary><span data-icon="plus">Required facts</span> <small>Optional</small></summary>
+            <textarea aria-label="Required facts" id="required" maxlength="5000" placeholder="Enter one required policy statement per line."></textarea>
+          </details>
+          <p id="error" role="alert"></p>
+          <div class="actions">
+            <button type="submit" class="primary" data-icon="checklist">Check claims</button>
+            <button type="button" id="clear" data-icon="clear">Clear</button>
+          </div>
+        </div>
+      </form>
+      <section class="panel" id="report" aria-labelledby="title" tabindex="-1">
+        <div class="heading">
+          <h2 id="title">Claim report</h2>
+          <span id="count"></span>
+          <button id="copy" data-icon="copy" aria-label="Copy report" title="Copy report"></button>
+          <button id="save" data-icon="download" aria-label="Download JSON" title="Download JSON"></button>
+        </div>
+        <div id="summary"></div>
+        <div id="claims"></div>
+        <div id="omissions"></div>
+      </section>
+    </div>
+    <footer><span data-icon="lock">Your text stays in this browser.</span><span>Rule-based checks can miss paraphrases. Review the evidence.</span></footer>
+  </main>
+  <dialog aria-labelledby="how">
+    <form method="dialog"><button data-icon="x" aria-label="Close"></button></form>
+    <h2 id="how">How it works</h2>
+    <p>Paste the reference and the answer, or choose an example. Use <strong>Check claims</strong> or press Ctrl/⌘ + Enter. Select a verdict to filter the report and expand any claim to see the reasoning.</p>
+    <p><strong>Supported</strong> means the whole claim matches a reference clause after a small set of wording and formatting changes.</p>
+    <p><strong>Contradicted</strong> flags direct conflicts such as a reversed permission, a changed fixed price or a longer return window.</p>
+    <p><strong>Unsupported</strong> means the checker couldn't verify the claim. A related line is a hint for review. The claim could still be true.</p>
+    <p><strong>Required facts</strong> are policy clauses you want covered, one per line. Only supported claims count.</p>
+    <p>Checks run locally using English rules. Complex conditions, headings and paraphrases can be misread. No text is uploaded or saved by this tool.</p>
+  </dialog>
+  <div id="notice" role="status"></div>
+</body>
+</html>
